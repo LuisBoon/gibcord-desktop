@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const ov = require('../src/lib/overlay.js');
-const ORIGIN = 'https://gibcord.luisboon.pl';
+const ORIGIN = 'https://gibcord.pl';
 const allowed = u => u.startsWith(ORIGIN + '/');
 
 test('nakładka: dane od strony — awatary tylko z GibCorda, bez znaków sterujących, bez rozmowy = null', () => {

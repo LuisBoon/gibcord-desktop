@@ -13,7 +13,7 @@ import path from 'node:path';
 const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
 const MAIN = path.join(ROOT, 'src', 'main.js');
-const ORIGIN = 'https://gibcord.luisboon.pl';
+const ORIGIN = 'https://gibcord.pl';
 const tick = () => new Promise(r => setImmediate(r));
 
 /* ---------------- atrapa Electrona ---------------- */

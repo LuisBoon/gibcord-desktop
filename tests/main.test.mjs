@@ -13,7 +13,7 @@ import path from 'node:path';
 const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
 const MAIN = path.join(ROOT, 'src', 'main.js');
-const ORIGIN = 'https://gibcord.luisboon.pl';
+const ORIGIN = 'https://gibcord.pl';
 const tick = () => new Promise(r => setImmediate(r));
 
 /* ---------------- atrapa Electrona ---------------- */
@@ -56,7 +56,11 @@ const ipcMain = Object.assign(new EventEmitter(), {
   handle(ch, fn) { if (handlers.has(ch)) throw new Error('drugi handler ' + ch); handlers.set(ch, fn); },
   removeHandler(ch) { handlers.delete(ch); },
 });
+const OLD = 'https://gibcord.luisboon.pl';
 const ses = Object.assign(new EventEmitter(), {
+  // 1.0.10: ciasteczka — logowanie ze starego adresu przenosi się na gibcord.pl
+  cookies: { jar: [{ url: OLD, name: 'dc_sid', value: 'sesja123', path: '/', httpOnly: true, sameSite: 'lax', expirationDate: 2e9 }, { url: OLD, name: 'dc_dev', value: 'u1', path: '/', sameSite: 'unspecified' }],
+    async get({ url, name }) { return this.jar.filter(c => c.url === url && (!name || c.name === name)); }, async set(c) { this.jar.push(c); } },
   setPermissionRequestHandler(fn) { this.req = fn; }, setPermissionCheckHandler(fn) { this.check = fn; }, setDisplayMediaRequestHandler(fn) { this.display = fn; },
   fetched: [],
   async fetch(url) { this.fetched.push(url); return { ok: true, status: 200, json: async () => GAME_LIST }; },
@@ -132,12 +136,14 @@ test('proces główny GibCorda (atrapa Electrona, Windows)', async t => {
   require(MAIN);
   // link przed startem okna (np. kliknięty w przeglądarce, gdy aplikacja się uruchamia)
   app.emit('second-instance', ev(), ['GibCord.exe', 'gibcord://kanal/5/6']);
-  resolveReady(); await tick(); await tick();
+  resolveReady(); for (let i = 0; i < 8; i++) await tick();
 
   const win = windows[0], wc = win.webContents;
   const fromApp = (url = ORIGIN + '/kanal/1/2') => ({ sender: wc, senderFrame: { url } });
 
   await t.test('start: okno, bezpieczne ustawienia, adres, protokół, autostart', () => {
+    const moved = ses.cookies.jar.filter(c => c.url === ORIGIN);
+    assert.deepEqual(moved.map(c => [c.name, c.value, c.secure, c.sameSite]), [['dc_sid', 'sesja123', true, 'lax'], ['dc_dev', 'u1', true, 'lax']], 'logowanie ze starego adresu przeniesione na gibcord.pl');
     assert.equal(app.protocol, 'gibcord');
     assert.equal(app.aumid, 'pl.luisboon.gibcord');
     const wp = win.opts.webPreferences;
@@ -151,16 +157,17 @@ test('proces główny GibCorda (atrapa Electrona, Windows)', async t => {
     win.emit('ready-to-show'); assert.equal(win.visible, true);
   });
 
-  await t.test('nawigacja: obce strony w przeglądarce, stary adres dozwolony', () => {
+  await t.test('nawigacja: obce strony i stary adres w przeglądarce', () => {
     const nav = url => { const e = ev(); wc.emit('will-navigate', e, url); return e.defaultPrevented; };
     calls.external.length = 0;
     assert.equal(nav(ORIGIN + '/kanal/1/2'), false);
-    assert.equal(nav('https://dc.luisboon.pl/'), false);
+    assert.equal(nav('https://dc.luisboon.pl/'), true, 'stary adres odcięty');
+    assert.equal(nav(OLD + '/'), true);
     assert.equal(nav('https://accounts.spotify.com/authorize?x=1'), true);
     assert.equal(nav('file:///C:/Windows/win.ini'), true);
     assert.equal(nav('javascript:alert(1)'), true);
-    assert.equal(nav('https://gibcord.luisboon.pl.evil.example/'), true);
-    assert.deepEqual(calls.external, ['https://accounts.spotify.com/authorize?x=1', 'https://gibcord.luisboon.pl.evil.example/']);
+    assert.equal(nav('https://gibcord.pl.evil.example/'), true);
+    assert.deepEqual(calls.external, ['https://dc.luisboon.pl/', OLD + '/', 'https://accounts.spotify.com/authorize?x=1', 'https://gibcord.pl.evil.example/']);
     const r = ev(); wc.emit('will-redirect', r, 'https://evil.example/'); assert.equal(r.defaultPrevented, true);
   });
 
@@ -183,7 +190,7 @@ test('proces główny GibCorda (atrapa Electrona, Windows)', async t => {
 
   await t.test('nowe okna: linki do GibCorda w aplikacji, pliki w podglądzie, reszta w przeglądarce', () => {
     calls.external.length = 0;
-    assert.deepEqual(wc.openHandler({ url: 'https://dc.luisboon.pl/kanal/1/9' }), { action: 'deny' });
+    assert.deepEqual(wc.openHandler({ url: ORIGIN + '/kanal/1/9' }), { action: 'deny' });
     assert.equal(wc.lastSent('deeplink'), '/kanal/1/9');
     const up = wc.openHandler({ url: ORIGIN + '/uploads/a/b.png' });
     assert.equal(up.action, 'allow'); assert.equal(up.overrideBrowserWindowOptions.webPreferences.sandbox, true);
@@ -234,7 +241,8 @@ test('proces główny GibCorda (atrapa Electrona, Windows)', async t => {
   await t.test('uprawnienia: mikrofon i ekran tylko dla GibCorda', () => {
     const ask = (perm, url) => { let r; ses.req(wc, perm, v => { r = v; }, { requestingUrl: url }); return r; };
     assert.equal(ask('media', ORIGIN + '/kanal/1/2'), true);
-    assert.equal(ask('notifications', 'https://dc.luisboon.pl/'), true);
+    assert.equal(ask('notifications', ORIGIN + '/'), true);
+    assert.equal(ask('notifications', 'https://dc.luisboon.pl/'), false, 'stary adres odcięty');
     assert.equal(ask('media', 'https://evil.example/'), false);
     assert.equal(ask('geolocation', ORIGIN), false);
     assert.equal(ses.check(wc, 'media', ORIGIN), true);
