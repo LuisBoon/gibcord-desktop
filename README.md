@@ -1,7 +1,7 @@
 # GibCord na Windows
 
 Aplikacja na komputer dla GibCorda. To „cienka” powłoka (Electron): okno ładuje stronę
-**https://gibcord.luisboon.pl** (stary adres `dc.luisboon.pl` też jest dozwolony, bo przekierowuje na nowy),
+**https://gibcord.pl** (od 1.0.10; stary gibcord.luisboon.pl odcięty 28.11.2026 — aplikacja przenosi z niego tylko zalogowanie),
 a aplikacja dokłada to, czego przeglądarka nie potrafi:
 
 | Funkcja | Jak działa |

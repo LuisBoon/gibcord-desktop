@@ -19,8 +19,10 @@ const migration = require('./lib/migrate');
 const { originOf, isAllowedOrigin, appPathFor } = require('./lib/origins');
 
 /* ---------- adres ---------- */
-const DEFAULT_URL = 'https://gibcord.luisboon.pl';
-const LEGACY_ORIGINS = ['https://dc.luisboon.pl']; // stary adres — przekierowuje na nowy
+const DEFAULT_URL = 'https://gibcord.pl'; // od 1.0.10 (28.11.2026) — stary gibcord.luisboon.pl odcięty
+const LEGACY_ORIGINS = [];
+// Stare adresy: tylko po to, żeby przenieść z nich zalogowanie (ciasteczko sesji tego samego serwera) — aplikacja się z nimi nie łączy.
+const OLD_ORIGINS = ['https://gibcord.luisboon.pl', 'https://dc.luisboon.pl'];
 const ORIGIN = originOf(process.env.GIBCORD_URL) || DEFAULT_URL;
 const ORIGINS = [ORIGIN, ...LEGACY_ORIGINS.filter(o => o !== ORIGIN)];
 const allowed = url => isAllowedOrigin(url, ORIGINS);
@@ -569,6 +571,23 @@ function main() {
 
   /* ---------- przesiadka na GibCord 6 (aplikacja natywna) — włącza ją serwer ---------- */
   let migrating = false;
+  /* ---------- 1.0.10: logowanie ze starego adresu → gibcord.pl (ten sam serwer, ta sama sesja) ---------- */
+  async function carryLogin(ses) {
+    try {
+      if ((await ses.cookies.get({ url: ORIGIN })).some(c => c.name === 'dc_sid')) return;
+      for (const o of OLD_ORIGINS) {
+        const old = await ses.cookies.get({ url: o });
+        if (!old.some(c => c.name === 'dc_sid')) continue;
+        for (const c of old) {
+          await ses.cookies.set({ url: ORIGIN, name: c.name, value: c.value, path: c.path || '/', secure: true, httpOnly: !!c.httpOnly,
+            sameSite: c.sameSite && c.sameSite !== 'unspecified' ? c.sameSite : 'lax', ...(c.expirationDate ? { expirationDate: c.expirationDate } : {}) });
+        }
+        log.info('Logowanie przeniesione z ' + o + ' na ' + ORIGIN);
+        return;
+      }
+    } catch (e) { log.warn('carryLogin', e && e.message); }
+  }
+
   async function checkMigration() {
     if (migrating || !IS_WIN || IS_STORE || !app.isPackaged) return;
     if (voice.inCall) { log.info('Przesiadka: poczekam, aż skończy się rozmowa'); return; }
@@ -647,11 +666,12 @@ function main() {
   app.on('window-all-closed', () => { if (process.platform !== 'darwin' && quitting) app.quit(); });
   app.on('activate', showWindow);
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     appReady = true;
     Menu.setApplicationMenu(null);
     syncNativeTheme();
     setupSession(session.fromPartition('persist:gibcord'));
+    await carryLogin(session.fromPartition('persist:gibcord')); // przed pierwszym wczytaniem strony
     // Pierwsze uruchomienie zainstalowanej aplikacji: włącz autostart (jak Discord). Później decyduje użytkownik.
     if (app.isPackaged && !IS_STORE && !store.get().autostartInit) { setAutostart(true); store.set({ autostartInit: true }); }
     createWindow();

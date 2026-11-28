@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const q = new URLSearchParams(location.search);
-  let target = 'https://gibcord.luisboon.pl';
+  let target = 'https://gibcord.pl';
   try { const u = new URL(q.get('u') || ''); if (u.protocol === 'https:' || u.protocol === 'http:') target = u.origin; } catch {}
   const err = q.get('e'); if (err) document.getElementById('err').textContent = 'Błąd: ' + err.slice(0, 120);
   const go = () => location.replace(target);
